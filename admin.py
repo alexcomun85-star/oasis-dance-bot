@@ -102,6 +102,8 @@ def card_kb(order, from_list: str = None):
     import calendar_ics
     import crm
     rows.append([{"text": "💬 Написать клиенту", "callback_data": f"adm_msg_{oid}"}])
+    if order["kind"] == "form":
+        rows.append([{"text": "📄 Договор", "callback_data": f"ctm_ord_{oid}"}])
     rows += crm.card_rows(order)
     rows += calendar_ics.calendar_buttons(order)
     geo = (order.get("data") or {}).get("event_geo")
@@ -538,23 +540,27 @@ def notify_client_in_work(oid):
     order["data"]["work_notified"] = True
     storage._q("UPDATE orders SET data=? WHERE id=?", (json.dumps(order["data"], ensure_ascii=False), oid),
                commit=True)
-    rows = calendar_ics.calendar_buttons(order, for_client=True)
+    cal_rows = calendar_ics.calendar_buttons(order, for_client=True)
+    rows = cal_rows + [[{"text": "📄 Реквизиты для договора (для организаций)", "callback_data": f"ct_ord_{oid}"}]]
     with tg.via("client"):
         tg.send_message(order["chat_id"], f"✅ Ваша заявка №{oid} принята в работу. "
                                           "Менеджер свяжется с вами, чтобы обсудить детали."
-                                          + ("\n\nДобавьте выступление в календарь телефона 👇" if rows else ""),
-                        {"inline_keyboard": rows} if rows else None)
+                                          + ("\n\nДобавьте выступление в календарь телефона 👇" if cal_rows else "")
+                                          + "\n\nЕсли нужен договор с организацией — заполните реквизиты, "
+                                            "менеджер пришлёт готовый договор сюда.",
+                        {"inline_keyboard": rows})
 
 
 # ---------- настройки менеджера ----------
 
 def settings_screen():
     text, _ = status_screen()
-    text += "\n\n<b>Команды менеджера:</b> /admin, /orders, /stats, /export, /post, /sources, /status, /myid"
+    text += "\n\n<b>Команды менеджера:</b> /admin, /orders, /stats, /export, /post, /sources, /contract, /status, /myid"
     return text, {"inline_keyboard": [
         [{"text": "🧪 Проверить ИИ", "callback_data": "adm_aitest"},
          {"text": "📊 Выгрузить в Excel", "callback_data": "adm_export"}],
         [{"text": "📲 Календарь на телефоне", "callback_data": "adm_calsub"}],
+        [{"text": "📄 Новый договор", "callback_data": "ctm_new"}],
     ]}
 
 

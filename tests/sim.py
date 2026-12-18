@@ -776,4 +776,130 @@ cb("adm_stats", A)
 assert "Средняя скорость ответа" in last(111)["text"] and "45 000 ₽" in last(111)["text"]
 cb(f"adm_st_{ho['id']}_done", A)
 assert any("выполнена!" in p.get("text", "") for m, p in sent[-6:])
+
+# --- договор для организации: клиент заполняет реквизиты, менеджер — условия, бот собирает Word
+import io, re, zipfile  # noqa: E401,E402
+import contract  # noqa: E402
+assert contract.num_words(63600) == "Шестьдесят три тысячи шестьсот"
+assert contract.num_words(31800) == "Тридцать одна тысяча восемьсот"
+assert contract.num_words(2002) == "Две тысячи два" and contract.num_words(1_500_000) == "Один миллион пятьсот тысяч"
+bnk = contract.parse_bank("р/с 40702810690500000981 в ПАО «Банк «Санкт-Петербург», БИК 044030790, к/с 30101810900000000790")
+assert bnk["account"] == "40702810690500000981" and bnk["bik"] == "044030790" and bnk["ks"] == "30101810900000000790" \
+    and bnk["bank"] == "ПАО «Банк «Санкт-Петербург»", bnk
+assert f"ctm_ord_{ho['id']}" in buttons({"reply_markup": admin.card_kb(storage.get_order(ho["id"]))})
+K = {"id": 70, "first_name": "Ольга", "username": "olga"}
+cb("more", K)
+assert "contract" in buttons(last(70))
+cb("contract", K)
+assert "шаг 1 из" in last(70)["text"] and "ct_opt_0" in buttons(last(70))
+cb("ct_opt_0", K)
+msg("12345", K)
+assert "10 цифр" in out(70)[-2]["text"]
+msg("7816594390", K)
+msg("Общество с ограниченной ответственностью «ТехноПрист»", K)
+cb("ct_back", K)
+assert "наименование" in last(70)["text"]
+msg("Общество с ограниченной ответственностью «ТехноПрист»", K)
+msg("781001001", K)
+cb("ct_skip", K)
+msg("196006, г. Санкт-Петербург, ул. Цветочная, д. 18", K)
+msg("Генерального директора Гусакова Бориса Александровича", K)
+cb("ct_opt_0", K)
+msg("р/с 40702810690500000981 ПАО «Банк «Санкт-Петербург» БИК 044030790 к/с 30101810900000000790", K)
+msg("не почта", K)
+assert "e-mail" in out(70)[-2]["text"]
+msg("info@technoprist.ru", K)
+msg("Мария, +7 921 000 11 22", K)
+day = date.today() + timedelta(days=10)
+cb(f"ct_day_{day:%Y-%m-%d}", K)
+msg("Банкетный зал «Нева», Невский пр. 1", K)
+cb("ct_opt_2", K)
+assert "Проверьте данные" in last(70)["text"] and "ct_send" in buttons(last(70))
+n = len(sent)
+cb("ct_send", K)
+assert "отправлены" in last(70)["text"] and not contract.is_filling(70)
+note = [p for m, p in sent[n:] if p.get("chat_id") == 111 and "заполнил данные для договора" in p.get("text", "")]
+assert note and "ТехноПрист" in note[0]["text"]
+cid = int([x for x in buttons(note[0]) if x.startswith("ctm_terms_")][0].split("_")[2])
+cb(f"ctm_terms_{cid}", A)
+assert "Цена" in last(111)["text"]
+msg("63 600 ₽", A)
+msg("Антре — 5 мин, 3 артиста\nБурлеск — 5 мин, 3 артиста", A)
+cb("ctm_opt_1", A)
+cb("ctm_opt_1", A)
+cb("ctm_opt_0", A)
+cb("ctm_skip", A)
+cb("ctm_skip", A)
+assert "Сформировать" in str(last(111)["reply_markup"])
+n = len(sent)
+cb("ctm_send", A)
+docs = [p for m, p in sent[n:] if m == "sendDocument" and p["chat_id"] == 111]
+assert docs
+xml = zipfile.ZipFile(io.BytesIO(docs[0]["data"])).read("word/document.xml").decode()
+txt = re.sub(r"<[^>]+>", "", xml)
+for s_ in ["63 600 (Шестьдесят три тысячи шестьсот) руб.", "31 800 (Тридцать одна тысяча восемьсот) руб.",
+           "в лице Генерального директора Гусакова Бориса Александровича, действующего на основании Устава",
+           "7816594390 / 781001001", "40702810690500000981", "не позднее 18:00", "5 000 руб.", "начало 19:00",
+           contract.date_words(day), "info@technoprist.ru", "+7 921 000 11 22", "размер по согласованию",
+           "не позднее чем за 1 рабочий день до Мероприятия"]:
+    assert s_ in txt, s_
+assert "{{" not in xml and "Бурлеск" in txt and "<w:br/>" in xml
+assert f"ctm_go_{cid}" in buttons(last(111))
+n = len(sent)
+cb(f"ctm_go_{cid}", K)  # клиенту кнопки менеджера недоступны
+assert not any(m == "sendDocument" for m, p in sent[n:])
+cb(f"ctm_go_{cid}", A)
+assert any(m == "sendDocument" and p["chat_id"] == 70 for m, p in sent[n:])
+assert storage.get_contract(cid)["status"] == "sent"
+# ИП: другой набор вопросов; частное лицо — запрос менеджеру
+P2 = {"id": 71, "first_name": "Пётр"}
+cb("contract", P2)
+cb("ct_opt_1", P2)
+msg("123456789012", P2)
+assert "ФИО предпринимателя" in last(71)["text"]
+msg("/cancel", P2)
+assert not contract.is_filling(71)
+n = len(sent)
+cb("contract", P2)
+cb("ct_opt_2", P2)
+assert "частных заказчиков" in last(71)["text"] and not contract.is_filling(71)
+assert any("частного лица" in p.get("text", "") for m, p in sent[n:] if p.get("chat_id") == 111)
+# менеджер оформляет договор сам по заявке: дата и место подставляются
+cb(f"ctm_ord_{ho['id']}", A)
+assert "Эрмитаж" in storage.get_cform(111)["data"]["place"] and "ctm_opt_1" in buttons(last(111))
+cb("ctm_cancel", A)
+assert not contract.is_filling(111)
+# менеджер оформляет договор с ИП с нуля
+cb("ctm_new", A)
+assert buttons(last(111))[:2] == ["ctm_opt_0", "ctm_opt_1"] and "ctm_opt_2" not in buttons(last(111))
+cb("ctm_opt_1", A)
+for t_ in ["500100732259", "Иванов Иван Иванович"]:
+    msg(t_, A)
+cb("ctm_skip", A)
+msg("190000, г. Санкт-Петербург, Невский пр., д. 2", A)
+cb("ctm_skip", A)
+cb("ctm_skip", A)
+msg("Иван, +7 900 111 22 33", A)
+msg((date.today() + timedelta(days=5)).strftime("%d.%m.%Y"), A)
+msg("Ресторан «Палкинъ»", A)
+msg("20.30", A)
+msg("50000", A)
+msg("Антре", A)
+msg("19:45", A)
+msg("4000", A)
+cb("ctm_opt_1", A)
+cb("ctm_skip", A)
+msg("Трансфер за счёт Заказчика", A)
+n = len(sent)
+cb("ctm_send", A)
+doc = [p for m, p in sent[n:] if m == "sendDocument"][0]
+txt = re.sub(r"<[^>]+>", "", zipfile.ZipFile(io.BytesIO(doc["data"])).read("word/document.xml").decode())
+for s_ in ["Индивидуальный предприниматель Иванов Иван Иванович (далее – «Заказчик»)", "ИП Иванов Иван Иванович",
+           "ИНН: 500100732259", "начало 20:30", "не позднее 19:45", "4 000 руб.", "25 000 (Двадцать пять тысяч) руб.",
+           "в день Мероприятия до начала выступления", "Трансфер за счёт Заказчика"]:
+    assert s_ in txt, s_
+assert not any(b.startswith("ctm_go_") for b in buttons(last(111))), "без чата клиента отправлять некуда"
+# /forget удаляет и договоры
+cb("forget_yes", K)
+assert storage.get_contract(cid) is None
 print("OK, вызовов API:", len(sent))

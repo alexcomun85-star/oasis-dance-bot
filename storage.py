@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS seen (
     source TEXT, item_id TEXT, PRIMARY KEY (source, item_id));
+CREATE TABLE IF NOT EXISTS contract_forms (
+    chat_id INTEGER PRIMARY KEY, form TEXT, updated REAL);
+CREATE TABLE IF NOT EXISTS contracts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, order_id INTEGER, data TEXT, status TEXT,
+    created REAL, updated REAL);
 CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, item_id TEXT, link TEXT, original TEXT,
     text TEXT, media_type TEXT, media TEXT, status TEXT, created REAL, channel_msg_id INTEGER);
@@ -202,6 +207,7 @@ def clear_history(chat_id):
 
 def forget_user(chat_id):
     for sql in ("DELETE FROM forms WHERE chat_id=?", "DELETE FROM ai_history WHERE chat_id=?",
+                "DELETE FROM contract_forms WHERE chat_id=?", "DELETE FROM contracts WHERE chat_id=?",
                 "DELETE FROM users WHERE chat_id=?", "DELETE FROM events WHERE chat_id=?"):
         _q(sql, (chat_id,), commit=True)
     # Заявки обезличиваем, чтобы не сбить нумерацию и статистику
@@ -277,3 +283,42 @@ def get_setting(key, default=None):
 def set_setting(key, value):
     _q("INSERT INTO settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
        (key, str(value)), commit=True)
+
+
+# ---------- договоры ----------
+
+def get_cform(chat_id):
+    r = _q("SELECT form FROM contract_forms WHERE chat_id=?", (chat_id,), one=True)
+    return json.loads(r["form"]) if r else None
+
+
+def save_cform(chat_id, form: dict):
+    _q("""INSERT INTO contract_forms(chat_id, form, updated) VALUES(?,?,?)
+          ON CONFLICT(chat_id) DO UPDATE SET form=excluded.form, updated=excluded.updated""",
+       (chat_id, json.dumps(form, ensure_ascii=False), time.time()), commit=True)
+
+
+def delete_cform(chat_id):
+    _q("DELETE FROM contract_forms WHERE chat_id=?", (chat_id,), commit=True)
+
+
+def add_contract(chat_id, order_id, data: dict, status: str) -> int:
+    now = time.time()
+    return _q("INSERT INTO contracts(chat_id, order_id, data, status, created, updated) VALUES(?,?,?,?,?,?)",
+              (chat_id, order_id, json.dumps(data, ensure_ascii=False), status, now, now), commit=True)
+
+
+def get_contract(cid: int):
+    r = _q("SELECT * FROM contracts WHERE id=?", (cid,), one=True)
+    if not r:
+        return None
+    return {"id": r["id"], "chat_id": r["chat_id"], "order_id": r["order_id"], "data": json.loads(r["data"]),
+            "status": r["status"], "created": r["created"]}
+
+
+def update_contract(cid: int, data: dict = None, status: str = None):
+    if data is not None:
+        _q("UPDATE contracts SET data=?, updated=? WHERE id=?",
+           (json.dumps(data, ensure_ascii=False), time.time(), cid), commit=True)
+    if status:
+        _q("UPDATE contracts SET status=?, updated=? WHERE id=?", (status, time.time(), cid), commit=True)
