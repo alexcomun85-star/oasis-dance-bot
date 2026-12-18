@@ -95,6 +95,18 @@ CALENDAR_PORT = int(os.environ.get("CALENDAR_PORT", "8090"))
 # Внешний адрес сервера для ссылки на календарь; пусто — определить автоматически (http://IP:порт)
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "")
 
+# --- Реквизиты Исполнителя для договора (contract.py). Хранятся только в .env, в репозиторий не попадают ---
+EXEC_NAME = os.environ.get("EXEC_NAME", "")          # ФИО полностью
+EXEC_SHORT = os.environ.get("EXEC_SHORT", "")        # для подписи: Н. А. Иванова
+EXEC_INN = os.environ.get("EXEC_INN", "")
+EXEC_ADDRESS = os.environ.get("EXEC_ADDRESS", "")
+EXEC_ACCOUNT = os.environ.get("EXEC_ACCOUNT", "")
+EXEC_BANK = os.environ.get("EXEC_BANK", "")
+EXEC_BIK = os.environ.get("EXEC_BIK", "")
+EXEC_KS = os.environ.get("EXEC_KS", "")
+EXEC_PHONE = os.environ.get("EXEC_PHONE", "")
+EXEC_EMAIL = os.environ.get("EXEC_EMAIL", "")
+
 # --- Файлы данных ---
 DATA_DIR = os.environ.get(
     "DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")

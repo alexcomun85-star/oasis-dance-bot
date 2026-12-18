@@ -48,6 +48,7 @@ import crm  # noqa: E402
 import extras  # noqa: E402
 import ui  # noqa: E402
 import channel  # noqa: E402
+import contract  # noqa: E402
 import sources  # noqa: E402
 import ai  # noqa: E402
 import order_form  # noqa: E402
@@ -202,6 +203,7 @@ def more_screen(chat_id):
     rows = [
         [{"text": "📱 Контакты", "callback_data": "contact"}, {"text": "👩‍💼 Сотрудничество", "callback_data": "partnership"}],
         [{"text": "📢 Наш канал", "url": config.CHANNEL_URL}, {"text": "👥 ВКонтакте", "url": config.VK_URL}],
+        [{"text": "📄 Договор для организации", "callback_data": "contract"}],
         [{"text": "📤 Поделиться ботом", "url": share}],
         [{"text": "🔒 Персональные данные", "callback_data": "privacy"}, {"text": "❓ Помощь", "callback_data": "help"}],
     ]
@@ -350,6 +352,8 @@ def cancel_all(chat_id):
     admin.cancel_reply(chat_id)
     admin.client_cancel(chat_id)
     extras._review_wait.pop(chat_id, None)
+    if contract.is_filling(chat_id):
+        return contract.cancel(chat_id)
     if order_form.is_filling(chat_id):
         return order_form.cancel(chat_id)
     return [("Отменил. Чем ещё помочь? Кнопки — внизу экрана 👇", REMOVE_KB)]
@@ -378,6 +382,8 @@ def on_command(chat_id, user, cmd):
         return cancel_all(chat_id)
     if cmd == "/help":
         return help_screen(chat_id)
+    if cmd == "/contract":
+        return contract.start_manager(chat_id) if manager_mode(chat_id) else contract.start(chat_id, user)
     if cmd == "/order":
         return order_form.start(chat_id, user)
     if cmd == "/callme":
@@ -486,7 +492,8 @@ def on_message(msg):
                     tg.send_message(chat_id, *res)
                 return
             storage.log_event(chat_id, "src_channel" if payload.startswith("ch") else "src_" + payload)
-            target = {"ch_order": "order", "order": "order", "date": "date", "numbers": "numbers"}.get(payload)
+            target = {"ch_order": "order", "order": "order", "date": "date", "numbers": "numbers",
+                      "contract": "contract"}.get(payload)
             if target:
                 tg.send_message(chat_id, "👋 Здравствуйте! Это бот шоу-балета Oasis Dance.", ui.MAIN_REPLY_KB)
                 render(chat_id, on_callback_data(chat_id, user, target))
@@ -518,6 +525,8 @@ def on_message(msg):
             if text in ui.ADMIN_BUTTONS:
                 crm.cancel(chat_id)
                 manager_button(chat_id, text, user)
+            elif contract.is_filling(chat_id):
+                render(chat_id, contract.process_text(chat_id, text) or [])  # договор: реквизиты и условия
             elif crm.awaiting(chat_id):
                 crm.process_input(chat_id, text)  # заметка или сумма к заявке
             else:
@@ -534,6 +543,12 @@ def on_message(msg):
     # Клиент пишет отзыв после выступления
     if extras.review_waiting(chat_id):
         res = extras.review_text(chat_id, text)
+        if res:
+            render(chat_id, res)
+            return
+    # Реквизиты для договора
+    if contract.is_filling(chat_id):
+        res = contract.process_text(chat_id, text)
         if res:
             render(chat_id, res)
             return
@@ -569,6 +584,8 @@ def on_callback_data(chat_id, user, data):
         return start_screen(chat_id, user)
     if data == "order":
         return order_form.start(chat_id, user)
+    if data == "contract":
+        return contract.start(chat_id, user)
     if data == "callme":
         return callme_start(chat_id)
     if data == "ask":
@@ -649,6 +666,15 @@ def on_callback(cq):
         note = sources.handle_callback(chat_id, message_id, data)
         if note:
             tg.send_message(chat_id, html.escape(note))
+        return
+
+    if data.startswith(("ct_", "ctm_")):
+        if data.startswith("ctm_") and not staff(chat_id):
+            tg.answer_callback(cq["id"], "Недоступно")
+            return
+        tg.answer_callback(cq["id"])
+        keep = data.startswith(("ctm_terms_", "ctm_go_", "ctm_doc_", "ctm_new", "ctm_ord_", "ct_ord_"))
+        render(chat_id, contract.handle_callback(chat_id, data, user), None if keep else message_id)
         return
 
     if data.startswith("cal_my_"):
